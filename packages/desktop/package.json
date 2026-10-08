@@ -102,7 +102,8 @@
       "synopsis": "Remote terminal sessions from your phone"
     },
     "asarUnpack": [
-      "node_modules/node-pty/**"
+      "node_modules/**",
+      "!node_modules/@xterm/**"
     ],
     "files": [
       "main.cjs",
