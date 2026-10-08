@@ -185,3 +185,56 @@ Claude Code was mid-edit, or start a new one in `~/code/thing` → answer its
 prompt → lock your phone, get home, reopen → the session is exactly where you
 left it. Installing the daemon was a one-double-click app; you never opened a
 terminal. That's the target.
+
+## 10. Resume notes (last updated 2026-10-09)
+
+**Where things stand.** `main` on GitHub (`5152a10` + later) contains: tool picker
+(tool → folder → terminal, with install & set up and an ollama model prompt),
+copy/paste (long-press line select + Copy/Paste keys), persistent sessions
+(no idle reaping, cap 64), multi-attach (phone + desktop mirror one session),
+push notifications (daemon heuristic + Expo push + Settings toggle),
+`POST /api/fs/mkdir`, bundled xterm. Windows installer builds:
+`pnpm --filter @pilot/desktop package:win` → `packages/desktop/dist/Pilot-0.1.0-x64.exe`.
+
+**Nothing below has been verified on a real device** — first job next session is
+installing the new APK + desktop build and walking the §9 flow.
+
+**Setup to resume on a machine**
+1. `pnpm install --config.confirmModulesPurge=false` (plain `pnpm install` asks
+   an interactive question). If `@pilot/shared` can't be resolved, check
+   `packages/*/node_modules/@pilot/shared` exists, then `pnpm --filter @pilot/shared build`.
+2. Gates: `pnpm --filter @pilot/shared test`, `pnpm --filter @pilot/cli test`,
+   `pnpm --filter @pilot/app test`, `npx tsc --noEmit` in each package.
+3. Daemon smoke: `pnpm --filter @pilot/cli smoke` ("AttachConsole failed" after PASS is node-pty cleanup noise;
+   `sessions-smoke` uses bash syntax and fails on Windows PowerShell — test bug).
+4. Android APK: `pnpm --filter @pilot/app build:android:local:release`
+   (needs JDK 17+/Android SDK; output `packages/app/android/app/build/outputs/apk/release/app-release.apk`).
+5. Git on this PC has no identity set; commits used
+   `-c user.name="jordan soper" -c user.email=jordansoper29@gmail.com`.
+
+**Open items, in priority order**
+1. **Push notifications need external setup:** an EAS project id in
+   `packages/app/app.json` (`extra.eas.projectId`, currently empty), and Firebase/FCM
+   credentials for `com.pilot.app` (`google-services.json` or `eas credentials`).
+   Then tune the "agent is waiting" heuristic (`packages/cli/src/attention.ts`:
+   6 s quiet, 120 B burst, 20 s typing grace) against real Claude Code / ollama output.
+   Tap-to-open-session is not built.
+2. **Windows: can't start a session from the phone** — not reproduced; daemon
+   starts sessions fine locally. Suspect stale installed host/APK. Get the exact
+   phone-side error after reinstalling both.
+3. **Linux host:** the upstream `main` lacked `/api/fs/mkdir` (now restored) —
+   re-run `install.sh` on the Linux box and retest "+ New folder". Research
+   Linux CLI update story (self-update vs re-run install.sh).
+4. **Host apps for macOS/Linux** weren't rebuilt (need those OSes or CI).
+5. **Desktop UI:** confirm it re-attaches to a live session by id (multi-attach).
+6. Phase B leftovers: IME/keyboard-height, font size/pinch, real-device key-bar pass.
+7. Release readiness (§7): signing/notarization, LICENSE, SECURITY.md, CI, README
+   walkthrough, tighter network-security-config, in-app rotate-token, relay/WebRTC fallback.
+8. `get-site` (Cloudflare Worker serving install.sh) arrived from the other
+   machine; not reviewed here.
+
+**Gotchas learned**
+- Two machines have been committing to this repo (a Mac and this Windows PC);
+  `git pull` before starting — last divergence cost a 15-file merge.
+- Launcher ids are `claude-code`, `codex`, `freebuff`, `ollama`, `bash` (binary for claude-code is `claude`).
+- Sessions die if the daemon stops; "live until closed" holds only while the host app/daemon runs.
