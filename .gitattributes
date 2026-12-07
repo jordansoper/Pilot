@@ -5,4 +5,8 @@
 # core.autocrlf.
 *.sh text eol=lf
 
+# .nvmrc holds a bare version string that nvm/fnm compare verbatim; a trailing
+# CR makes it "20\r", which they report as a version that isn't installed.
+.nvmrc text eol=lf
+
 # Everything else keeps the platform's default line endings.
