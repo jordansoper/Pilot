@@ -1,0 +1,8 @@
+# Shell scripts are run by bash — locally and through `curl | bash` — and a
+# CRLF checkout breaks them: the daemon and the redirect page in
+# packages/get-site both serve install.sh, where CRLF turns the shebang into
+# "bad interpreter: /usr/bin/env bash^M". Pin LF regardless of the host's
+# core.autocrlf.
+*.sh text eol=lf
+
+# Everything else keeps the platform's default line endings.
