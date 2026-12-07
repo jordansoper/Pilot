@@ -236,5 +236,5 @@ installing the new APK + desktop build and walking the §9 flow.
 **Gotchas learned**
 - Two machines have been committing to this repo (a Mac and this Windows PC);
   `git pull` before starting — last divergence cost a 15-file merge.
-- Launcher ids are `claude-code`, `codex`, `freebuff`, `ollama`, `bash` (binary for claude-code is `claude`).
+- Launcher ids are `claude-code`, `codex`, `opencode`, `freebuff`, `ollama`, `bash` (binary for claude-code is `claude`, for opencode it's `opencode`).
 - Sessions die if the daemon stops; "live until closed" holds only while the host app/daemon runs.

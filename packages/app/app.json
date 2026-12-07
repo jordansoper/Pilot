@@ -3,7 +3,7 @@
     "name": "Pilot",
     "slug": "pilot",
     "version": "0.1.0",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -26,6 +26,7 @@
       "eas": { "projectId": "" }
     },
     "plugins": [
+      "./plugins-fold.js",
       "expo-notifications",
       [
         "expo-camera",

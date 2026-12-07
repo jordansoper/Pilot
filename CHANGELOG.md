@@ -4,6 +4,41 @@ Notable changes to Pilot, with the reasoning behind each — not just what
 changed but why, so the decision doesn't need to be re-derived later. Newest
 first. Dates are when the work happened, not necessarily when committed.
 
+## 2026-10-16 — the phone could only ever show one screenful
+
+**Symptom:** in a session that had been running for a while, the terminal showed
+the last screen and nothing else. Dragging up did nothing, so everything that
+had scrolled off was unreachable — even though the daemon was still holding it
+(a 256 KB replay tail, re-sent on every re-attach) and the app was receiving it.
+
+**Cause:** nothing was ever mapping a finger drag onto the scrollback.
+
+- xterm does support touch scrolling, by panning its viewport element's
+  `scrollTop` a pixel at a time (`Viewport.handleTouchMove`). Inside the
+  Android WebView that assignment is a no-op — the element is never laid out as
+  a scroller — so the drag was silently swallowed with no error to chase.
+- The page's own touch handling had no scroll path at all: `touchmove` existed
+  only to extend a long-press selection. A drag that wasn't a selection was
+  ignored.
+
+**Fixed in `packages/app/src/terminal-html.ts`.** The container now owns the
+gesture outright: the touch listeners run in the **capture** phase and stop
+propagation, so xterm's handlers never see the same drag, and finger travel is
+mapped onto whole rows of `term.scrollLines()`, carrying the sub-row remainder
+so a slow drag still moves. Taking the gesture over is also what keeps a drag
+from scrolling **twice** on any WebView where xterm's own pan does work (a
+desktop browser, or an Android WebView that starts honouring it) — with both
+paths live, every drag moved roughly double.
+
+Two follow-ons worth recording:
+
+- Long-press selection now shares those capture-phase handlers rather than
+  relying on xterm not intercepting `touchstart` first.
+- `scrollback` is raised from xterm's default of 1000 lines to 5000. The
+  daemon's replay tail is longer than 1000 lines of ordinary output, so the
+  oldest history was being discarded as it arrived — before there was any way
+  to scroll to it.
+
 ## 2026-07-26 — "websocket error" reopening any session on Windows
 
 **Symptom:** reopening a session — especially one whose shell had exited — gave

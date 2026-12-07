@@ -87,6 +87,11 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
     fontFamily: 'Menlo, Courier New, monospace',
     fontSize: 12,
     cols: COLS, rows: ROWS,
+    // Kept lines, not bytes: the default of 1000 is less history than the
+    // daemon holds (a 256 KB replay tail is ~3000 lines of ordinary output),
+    // so anything above that was being thrown away before it could be
+    // scrolled to.
+    scrollback: 5000,
     theme: { background: '#1a1a1a', foreground: '#d0d0d0', cursor: '#f8f8f0' }
   });
   var fit = new window.FitAddon.FitAddon();
@@ -112,6 +117,9 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
   var ws = null;
   var retry = 0;
   var stopped = false; // true once the shell exits — no more reconnects
+  var reconnectTimer = null;
+  var everOpened = false;
+  var failures = 0; // consecutive attempts that never reached onopen
 
   function wsUrl() {
     var u = 'ws://' + HOST + ':' + PORT + '/ws/pty'
@@ -137,12 +145,16 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
   }
 
   function connect() {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
     // token is sent as the subprotocol entry — the CLI auth.ts bridges this.
     ws = new WebSocket(wsUrl(), TOKEN);
     ws.binaryType = 'arraybuffer';
 
     ws.onopen = function () {
       retry = 0;
+      failures = 0;
+      everOpened = true;
       try { fit.fit(); } catch (_) {}
       post({ type: 'ready', cols: term.cols, rows: term.rows });
     };
@@ -166,15 +178,33 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
     ws.onclose = function (ev) {
       post({ type: 'closed', code: ev.code, reason: ev.reason || '' });
       if (stopped || ev.code === 1000) return; // exited cleanly — stop
+      // Only surface an error once reconnecting has genuinely failed; a drop
+      // from backgrounding the app is expected and heals itself.
+      failures++;
+      if (failures >= 4) {
+        post({ type: 'error', message: everOpened
+          ? 'Lost connection to the machine.'
+          : 'Could not connect to the machine (websocket error).' });
+      }
       retry = Math.min(retry + 1, 6);
       var delay = Math.min(1000 * Math.pow(2, retry - 1), 10000);
       post({ type: 'reconnecting', inMs: delay });
-      setTimeout(connect, delay);
+      reconnectTimer = setTimeout(connect, delay);
     };
-    ws.onerror = function () {
-      post({ type: 'error', message: 'websocket error' });
-    };
+    // onerror is always followed by onclose, which owns retry and reporting.
+    ws.onerror = function () {};
   }
+
+  // Returning to the app: the socket is usually dead or half-dead after being
+  // backgrounded. Drop it and re-attach right away so the session reloads
+  // instead of waiting out a backoff.
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden || stopped) return;
+    retry = 0;
+    failures = 0;
+    if (ws) { ws.onclose = null; ws.onerror = null; try { ws.close(); } catch (_) {} }
+    connect();
+  });
 
   // ── Quick-key bar support ───────────────────────────────────────────
   // A soft keyboard has no Ctrl, Esc, Tab or arrows, so the RN toolbar drives
@@ -223,9 +253,25 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
   // and dragging extends it by whole lines. RN reads the result through
   // pilotCopy and owns the clipboard (the WebView page is not a secure
   // context, so navigator.clipboard is unavailable here).
+  //
+  // ── Touch gestures ──────────────────────────────────────────────────
+  // Two things fight over a finger here, so this container owns the gesture
+  // outright — every listener below runs in the CAPTURE phase and stops
+  // propagation, so xterm's own touch handlers (bound further in, on the
+  // terminal element) never see the same drag.
+  //
+  // That matters because xterm scrolls touch by panning the viewport's
+  // scrollTop pixel by pixel, and on Android that pans nothing at all: the
+  // WebView never lays the viewport out as a scroller, so history sits one
+  // screen deep and is unreachable. Driving term.scrollLines ourselves works
+  // regardless of the layout, and owning the gesture is what stops it from
+  // scrolling twice whenever xterm's pan does work (a desktop browser, or a
+  // WebView that starts honouring it).
   var selAnchor = null;
   var pressTimer = null;
   var pressStart = null;
+  var lastY = null;
+  var scrollRemainder = 0;
   var termEl = document.getElementById('term');
 
   function rowAt(clientY) {
@@ -240,34 +286,55 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
     var to = Math.max(a, b);
     term.selectLines(from, to);
   }
+  function endTouch() {
+    clearTimeout(pressTimer);
+    selAnchor = null;
+    lastY = null;
+    scrollRemainder = 0;
+  }
+
   termEl.addEventListener('touchstart', function (e) {
+    e.stopPropagation();
+    if (e.touches.length !== 1) { endTouch(); return; } // pinch: not a drag
     var t = e.touches[0];
     pressStart = { x: t.clientX, y: t.clientY };
+    lastY = t.clientY;
     clearTimeout(pressTimer);
     pressTimer = setTimeout(function () {
       selAnchor = rowAt(t.clientY);
       selectRows(selAnchor, selAnchor);
       post({ type: 'selection', has: true });
     }, 450);
-  }, { passive: true });
+  }, { passive: true, capture: true });
+
   termEl.addEventListener('touchmove', function (e) {
+    // Own the gesture before anything else looks at it: no native scroll, no
+    // scroll chaining, no overscroll bounce.
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.touches.length !== 1) { endTouch(); return; }
     var t = e.touches[0];
-    if (selAnchor === null) {
-      // Moved before the long-press fired: it's a scroll, not a selection.
-      if (pressStart && Math.abs(t.clientY - pressStart.y) + Math.abs(t.clientX - pressStart.x) > 10) {
-        clearTimeout(pressTimer);
-      }
+    if (selAnchor !== null) {
+      selectRows(selAnchor, rowAt(t.clientY));
+      lastY = t.clientY;
       return;
     }
-    e.preventDefault();
-    selectRows(selAnchor, rowAt(t.clientY));
-  }, { passive: false });
-  function endTouch() {
-    clearTimeout(pressTimer);
-    selAnchor = null;
-  }
-  termEl.addEventListener('touchend', endTouch, { passive: true });
-  termEl.addEventListener('touchcancel', endTouch, { passive: true });
+    if (pressStart && Math.abs(t.clientY - pressStart.y) + Math.abs(t.clientX - pressStart.x) > 10) {
+      clearTimeout(pressTimer); // moved before the long-press fired: a scroll
+    }
+    if (lastY !== null) {
+      // One row of scrollback per row of finger travel, with the sub-row
+      // remainder carried over so a slow drag still moves.
+      var rowH = termEl.getBoundingClientRect().height / term.rows;
+      scrollRemainder += (lastY - t.clientY) / rowH;
+      var whole = scrollRemainder < 0 ? Math.ceil(scrollRemainder) : Math.floor(scrollRemainder);
+      if (whole !== 0) { term.scrollLines(whole); scrollRemainder -= whole; }
+    }
+    lastY = t.clientY;
+  }, { passive: false, capture: true });
+
+  termEl.addEventListener('touchend', endTouch, { passive: true, capture: true });
+  termEl.addEventListener('touchcancel', endTouch, { passive: true, capture: true });
 
   window.pilotCopy = function () {
     var text = term.getSelection();
@@ -315,9 +382,11 @@ const TERMINAL_HTML_TEMPLATE = `<!DOCTYPE html>
     post({ type: 'size', cols: sz.cols, rows: sz.rows });
   });
 
-  window.addEventListener('resize', function () {
-    try { fit.fit(); } catch (_) {}
-  });
+  // Refit whenever the container changes size — fold/unfold, rotation,
+  // split-screen — not just on window resize.
+  function refit() { try { fit.fit(); } catch (_) {} }
+  window.addEventListener('resize', refit);
+  if (window.ResizeObserver) new ResizeObserver(refit).observe(document.getElementById('term'));
 
   connect();
 })();

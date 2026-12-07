@@ -169,6 +169,40 @@ describe('renderHtml — quick-key bar hooks', () => {
   });
 });
 
+describe('renderHtml — scrollback on a touch screen', () => {
+  const html = renderHtml(cfg());
+
+  it('keeps at least as much history as the daemon replays', () => {
+    // xterm's default is 1000 lines, which is fewer than the daemon's 256 KB
+    // replay tail — the oldest history was dropped before it could be scrolled
+    // to, so the limit has to be raised for a drag to have anywhere to go.
+    expect(html).toContain('scrollback: 5000');
+  });
+
+  it('scrolls the viewport from finger travel', () => {
+    expect(html).toContain('term.scrollLines(whole)');
+    // Whole rows, with the sub-row remainder carried forward so slow drags move.
+    expect(html).toContain('scrollRemainder += (lastY - t.clientY) / rowH');
+  });
+
+  it('owns the gesture in the capture phase so xterm cannot scroll as well', () => {
+    // xterm's own touch handlers pan the viewport's scrollTop, which does
+    // nothing in an Android WebView but would double every drag where it does
+    // work. Capture + stopPropagation keeps exactly one of them in charge.
+    expect(html).toMatch(
+      /addEventListener\('touchmove', function \(e\) \{[\s\S]*?\}, \{ passive: false, capture: true \}\)/,
+    );
+    expect(html).toMatch(
+      /addEventListener\('touchstart', function \(e\) \{[\s\S]*?\}, \{ passive: true, capture: true \}\)/,
+    );
+  });
+
+  it('still lets a long-press select a line for copy', () => {
+    expect(html).toContain('term.selectLines(from, to)');
+    expect(html).toContain('}, 450);');
+  });
+});
+
 describe('renderHtml — tool launch + clipboard hooks', () => {
   it('passes tool and model into the websocket URL builder', () => {
     const html = renderHtml(cfg({ tool: 'ollama', model: 'llama3.2' }));

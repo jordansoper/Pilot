@@ -111,6 +111,20 @@ export default [
     },
   },
 
+  // Expo config plugins (CommonJS, required by the CLI in Node at prebuild
+  // time — see packages/app/plugins-fold.js).
+  {
+    files: ['packages/app/plugins-*.js'],
+    languageOptions: {
+      ecmaVersion: 2022,
+      sourceType: 'commonjs',
+      globals: { ...globals.node },
+    },
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
+    },
+  },
+
   // Desktop Electron renderer (browser globals — runs in a sandboxed
   // BrowserWindow, no Node, no modules). Terminal/FitAddon come from the
   // vendored xterm.js UMD bundles loaded via <script> before app.js.

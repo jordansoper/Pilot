@@ -79,7 +79,9 @@ describe('listTools', () => {
   it('lists the AI tools even when they are not installed, so the app can grey them out', () => {
     vi.stubEnv('PATH', '');
     const ids = listTools().map((t) => t.id);
-    expect(ids).toEqual(expect.arrayContaining(['claude-code', 'ollama', 'freebuff']));
+    expect(ids).toEqual(
+      expect.arrayContaining(['claude-code', 'ollama', 'freebuff', 'codex', 'opencode']),
+    );
     expect(listTools().find((t) => t.id === 'claude-code')!.available).toBe(false);
   });
 

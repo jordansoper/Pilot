@@ -161,9 +161,9 @@ const ollamaLauncher: Launcher = {
 };
 
 /**
- * Shared shape for AI coding agents (Claude Code, Freebuff, Codex): a single
- * binary launched with no args, plus an install command the daemon can run on
- * the user's behalf.
+ * Shared shape for AI coding agents (Claude Code, Freebuff, Codex, OpenCode): a
+ * single binary launched with no args, plus an install command the daemon can
+ * run on the user's behalf.
  *
  * When the handshake carries `install=1`, the PTY runs the install command
  * and — on success — execs the agent so its first-run setup (login, config)
@@ -230,10 +230,22 @@ const codexLauncher = agentLauncher({
   installCommand: 'npm install -g @openai/codex',
 });
 
+const opencodeLauncher = agentLauncher({
+  id: 'opencode',
+  label: 'OpenCode',
+  bin: 'opencode',
+  installCommand: 'npm install -g opencode-ai',
+});
+
 const launchers: ReadonlyMap<string, Launcher> = new Map(
-  [shellLauncher, ollamaLauncher, claudeCodeLauncher, freebuffLauncher, codexLauncher].map(
-    (l) => [l.id, l],
-  ),
+  [
+    shellLauncher,
+    ollamaLauncher,
+    claudeCodeLauncher,
+    freebuffLauncher,
+    codexLauncher,
+    opencodeLauncher,
+  ].map((l) => [l.id, l]),
 );
 
 export function getLauncher(id: string): Launcher | undefined {
